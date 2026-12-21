@@ -37,6 +37,9 @@ jobs:
             -configuration Release \
             -derivedDataPath build/DerivedData \
             -skipMacroValidation \
+            ARCHS="arm64 x86_64" \
+            ONLY_ACTIVE_ARCH=NO \
+            ENABLE_DEBUG_DYLIB=NO \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="" \
@@ -53,6 +56,7 @@ jobs:
 
           echo "=== Binary architecture ==="
           file "$APP_PATH/Contents/MacOS/Maccy"
+          lipo -archs "$APP_PATH/Contents/MacOS/Maccy" | grep -qw arm64
 
           echo "=== Bundle version ==="
           BUNDLE_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist")
