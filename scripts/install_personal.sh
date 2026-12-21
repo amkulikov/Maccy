@@ -104,6 +104,8 @@ cat > "$ENTITLEMENTS_FILE" <<'EOF'
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<key>com.apple.security.cs.disable-library-validation</key>
+	<true/>
 	<key>com.apple.security.files.user-selected.read-only</key>
 	<true/>
 </dict>
@@ -117,6 +119,10 @@ if [[ -d "${APP_SRC}/Contents/Frameworks" ]]; then
       codesign --force --timestamp=none --options runtime --sign "$CERT_NAME" "$item"
     done
 fi
+find "${APP_SRC}/Contents/MacOS" -maxdepth 1 -name "*.dylib" -print0 |
+  while IFS= read -r -d '' dylib; do
+    codesign --force --timestamp=none --options runtime --sign "$CERT_NAME" "$dylib"
+  done
 
 codesign --force --timestamp=none --options runtime \
   --entitlements "$ENTITLEMENTS_FILE" \
