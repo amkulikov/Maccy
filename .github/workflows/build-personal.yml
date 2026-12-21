@@ -37,6 +37,7 @@ jobs:
             -configuration Release \
             -derivedDataPath build/DerivedData \
             -skipMacroValidation \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
             CODE_SIGN_STYLE=Manual \
             DEVELOPMENT_TEAM="" \
             CODE_SIGN_IDENTITY="" \
