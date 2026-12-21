@@ -12,7 +12,7 @@ permissions:
 jobs:
   build:
     name: Build & Release macOS App
-    runs-on: xcode-27
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout repository
