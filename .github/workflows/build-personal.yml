@@ -1,0 +1,121 @@
+name: Build Personal Release
+
+on:
+  push:
+    branches:
+      - personal
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build & Release macOS App
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract version
+        id: version
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -m1 'MARKETING_VERSION' Maccy.xcodeproj/project.pbxproj | sed -E 's/.*=[[:space:]]*([^;]+);.*/\1/' | tr -d '[:space:]')
+          VERSION="${VERSION:-2.8.0}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}-personal" >> "$GITHUB_OUTPUT"
+          echo "Detected version: ${VERSION}"
+
+      - name: Build Release (unsigned)
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project Maccy.xcodeproj \
+            -scheme Maccy \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            -skipMacroValidation \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Verify bundle and package zip
+        run: |
+          set -euo pipefail
+          APP_PATH="build/DerivedData/Build/Products/Release/Maccy.app"
+          test -d "$APP_PATH"
+
+          echo "=== Binary architecture ==="
+          file "$APP_PATH/Contents/MacOS/Maccy"
+
+          echo "=== Bundle version ==="
+          BUNDLE_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP_PATH/Contents/Info.plist")
+          echo "CFBundleShortVersionString=${BUNDLE_VERSION}"
+
+          echo "=== Verify no Sparkle or appcast ==="
+          if [[ -d "$APP_PATH/Contents/Frameworks" ]]; then
+            ls -la "$APP_PATH/Contents/Frameworks"
+            if find "$APP_PATH/Contents/Frameworks" -iname '*Sparkle*' | grep -q .; then
+              echo "ERROR: Sparkle found inside Contents/Frameworks!" >&2
+              exit 1
+            fi
+          else
+            echo "Contents/Frameworks directory does not exist (clean)."
+          fi
+
+          if find "$APP_PATH" \( -iname '*Sparkle*' -o -iname '*appcast*' \) | grep -q .; then
+            echo "ERROR: Unexpected Sparkle or appcast file found inside Maccy.app!" >&2
+            find "$APP_PATH" \( -iname '*Sparkle*' -o -iname '*appcast*' \)
+            exit 1
+          fi
+
+          if otool -L "$APP_PATH/Contents/MacOS/Maccy" | grep -iq 'Sparkle'; then
+            echo "ERROR: Maccy binary links against Sparkle!" >&2
+            otool -L "$APP_PATH/Contents/MacOS/Maccy"
+            exit 1
+          fi
+
+          echo "=== Packaging Maccy.zip ==="
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" Maccy.zip
+          ls -lh Maccy.zip
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Maccy-personal
+          path: Maccy.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; uploading Maccy.zip..."
+            gh release upload "$TAG" "Maccy.zip" --clobber
+          else
+            echo "Creating release ${TAG}..."
+            NOTES=$(printf '%s\n' \
+              "Personal offline build of Maccy ${VERSION}." \
+              "" \
+              "- Removed Sparkle auto-updater and StoreKit review code" \
+              "- App Sandbox enabled with no network entitlements (kernel-enforced offline isolation)" \
+              "- Built unsigned in CI; signed locally during installation" \
+              "" \
+              'Install / update:' \
+              '```bash' \
+              'curl -fsSL https://raw.githubusercontent.com/amkulikov/Maccy/personal/scripts/install_personal.sh | bash' \
+              '```')
+            gh release create "$TAG" "Maccy.zip" \
+              --target personal \
+              --title "Maccy ${VERSION} (Personal)" \
+              --notes "$NOTES"
+          fi
